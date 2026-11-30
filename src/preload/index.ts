@@ -52,6 +52,7 @@ const translatorApi = {
   copyText: (text: string): Promise<void> => {
     return ipcRenderer.invoke(IPC_CHANNELS.CLIPBOARD_WRITE, text)
   },
+  openSettings: (): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_OPEN),
   getConfig: (): Promise<TranslatorConfig> => {
     return ipcRenderer.invoke(IPC_CHANNELS.CONFIG_GET)
   },

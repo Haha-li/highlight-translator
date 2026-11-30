@@ -26,6 +26,7 @@ interface AppRuntime {
   store: ConfigStore
   windows: WindowManager
   translator: TranslatorEngine
+  workspaceTranslator: TranslatorEngine
   selection: SelectionService
   tray: AppTray
 }
@@ -39,14 +40,22 @@ function registerIpcHandlers(rt: AppRuntime): void {
     rt.windows.hideToolbar()
   })
 
-  ipcMain.handle(IPC_CHANNELS.TRANSLATE_START, async (_event, req: TranslateRequest) => {
-    await rt.translator.translateStream(req, rt.store.get(), (streamEv) => {
-      rt.windows.sendStreamEvent(streamEv)
+  ipcMain.handle(IPC_CHANNELS.TRANSLATE_START, async ({ sender }, req: TranslateRequest) => {
+    const engine = rt.windows.isWorkspaceSender(sender) ? rt.workspaceTranslator : rt.translator
+    await engine.translateStream(req, rt.store.get(), (streamEv) => {
+      if (!sender.isDestroyed()) {
+        sender.send(IPC_CHANNELS.TRANSLATE_STREAM, streamEv)
+      }
     })
   })
 
-  ipcMain.handle(IPC_CHANNELS.TRANSLATE_ABORT, () => {
-    rt.translator.abortCurrent()
+  ipcMain.handle(IPC_CHANNELS.TRANSLATE_ABORT, ({ sender }) => {
+    const engine = rt.windows.isWorkspaceSender(sender) ? rt.workspaceTranslator : rt.translator
+    engine.abortCurrent()
+  })
+
+  ipcMain.handle(IPC_CHANNELS.SETTINGS_OPEN, () => {
+    rt.windows.openSettings()
   })
 
   ipcMain.handle(IPC_CHANNELS.TRANSLATE_PIN, (_event, pinned: boolean) => {
@@ -95,8 +104,10 @@ function bootstrap(): void {
   const store = new ConfigStore(join(app.getPath('userData'), 'config.json'))
   nativeTheme.themeSource = store.get().theme
   const translator = new TranslatorEngine()
-  const windows = new WindowManager(() => {
-    translator.abortCurrent()
+  const workspaceTranslator = new TranslatorEngine()
+  const windows = new WindowManager({
+    onPopupClose: () => translator.abortCurrent(),
+    onWorkspaceClose: () => workspaceTranslator.abortCurrent()
   })
   const selection = new SelectionService({ store, windows })
   const updater = new AppUpdater({
@@ -113,13 +124,14 @@ function bootstrap(): void {
       })
     },
     onManualTranslate: () => selection.triggerManualTranslate(),
+    onOpenWorkspace: () => windows.openWorkspace(),
     onOpenSettings: () => windows.openSettings(),
     getUpdateMenu: () => describeUpdateMenu(updater.getState(), app.getVersion()),
     onUpdateClick: () => updater.handleMenuClick(),
     onQuit: () => app.quit()
   })
 
-  registerIpcHandlers({ store, windows, translator, selection, tray })
+  registerIpcHandlers({ store, windows, translator, workspaceTranslator, selection, tray })
   tray.init()
   const startRes = selection.start()
   if (!startRes.ok) {
@@ -129,24 +141,31 @@ function bootstrap(): void {
     updater.start()
   }
 
-  // First launch without API key opens settings so user knows app is running
-  if (!isSmokeTest && store.get().apiKey.trim().length === 0) {
-    windows.openSettings()
+  if (!isSmokeTest) {
+    windows.openWorkspace()
+    app.on('second-instance', () => windows.openWorkspace())
   }
 
   app.on('will-quit', () => {
     updater.dispose()
     translator.abortCurrent()
+    workspaceTranslator.abortCurrent()
     selection.dispose()
     tray.destroy()
     windows.destroyAll()
   })
 
   if (isSmokeTest) {
-    console.log('[SMOKE_OK] Highlight Translator initialized successfully')
-    setTimeout(() => {
+    const workspace = windows.openWorkspace()
+    const timeout = setTimeout(() => {
+      console.error('[SMOKE_ERROR] Workspace did not load')
+      app.exit(1)
+    }, 10000)
+    workspace.webContents.once('did-finish-load', () => {
+      clearTimeout(timeout)
+      console.log('[SMOKE_OK] Highlight Translator workspace loaded successfully')
       app.quit()
-    }, 300)
+    })
   }
 }
 

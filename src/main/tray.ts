@@ -5,6 +5,7 @@ export interface TrayActions {
   isEnabled: () => boolean
   onToggleEnabled: (next: boolean) => void
   onManualTranslate: () => void
+  onOpenWorkspace: () => void
   onOpenSettings: () => void
   getUpdateMenu: () => UpdateMenuItem
   onUpdateClick: () => void
@@ -48,7 +49,7 @@ export class AppTray {
     this.tray = new Tray(createTrayIconImage())
     this.tray.setToolTip('划词翻译 (Highlight Translator)')
     this.tray.on('double-click', () => {
-      this.actions.onOpenSettings()
+      this.actions.onOpenWorkspace()
     })
     this.refreshMenu()
   }
@@ -60,6 +61,11 @@ export class AppTray {
     const enabled = this.actions.isEnabled()
     const updateItem = this.actions.getUpdateMenu()
     const menu = Menu.buildFromTemplate([
+      {
+        label: '打开手动翻译',
+        click: () => this.actions.onOpenWorkspace()
+      },
+      { type: 'separator' },
       {
         label: '启用划词翻译',
         type: 'checkbox',

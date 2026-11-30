@@ -1,80 +1,25 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import type { StreamEvent, TargetLanguage } from '../../../shared/types'
+import type { TargetLanguage } from '../../../shared/types'
 import '../styles/common.css'
 import { useTheme } from '../styles/useTheme'
 
-const LANGUAGE_OPTIONS: Array<{ value: TargetLanguage; label: string }> = [
-  { value: 'auto', label: '自动互译' },
-  { value: '简体中文', label: '简体中文' },
-  { value: 'English', label: 'English' },
-  { value: '日本語', label: '日本語' },
-  { value: '한국어', label: '한국어' },
-  { value: 'Français', label: 'Français' },
-  { value: 'Deutsch', label: 'Deutsch' }
-]
+import { LANGUAGE_OPTIONS, useTranslation } from './useTranslation'
 
 function TranslateApp(): React.JSX.Element {
   useTheme()
   const [sourceText, setSourceText] = useState('')
   const [targetLang, setTargetLang] = useState<TargetLanguage>('auto')
-  const [resolvedLang, setResolvedLang] = useState('')
-  const [translated, setTranslated] = useState('')
-  const [streaming, setStreaming] = useState(false)
-  const [errorMsg, setErrorMsg] = useState('')
+  const { resolvedLang, translated, streaming, errorMsg, runTranslation } = useTranslation()
   const [pinned, setPinned] = useState(false)
   const [expandedSource, setExpandedSource] = useState(false)
   const [copied, setCopied] = useState(false)
-  const activeReqId = useRef('')
 
-  const runTranslation = useCallback((text: string, lang: TargetLanguage): void => {
-    if (text.trim().length === 0) {
-      return
-    }
-    const requestId = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
-    activeReqId.current = requestId
-    setTranslated('')
-    setErrorMsg('')
-    setStreaming(true)
-    void window.translatorApi.startTranslate({
-      requestId,
-      text,
-      targetLanguage: lang
-    })
-  }, [])
-
-  useEffect(() => {
-    const offOpen = window.translatorApi.onTranslateOpen((payload) => {
-      setSourceText(payload.text)
-      setExpandedSource(false)
-      runTranslation(payload.text, targetLang)
-    })
-
-    const offStream = window.translatorApi.onStreamEvent((ev: StreamEvent) => {
-      if (ev.requestId !== activeReqId.current) {
-        return
-      }
-      if (ev.type === 'start') {
-        setResolvedLang(ev.resolvedLanguage)
-        return
-      }
-      if (ev.type === 'chunk') {
-        setTranslated((prev) => prev + ev.delta)
-        return
-      }
-      if (ev.type === 'done') {
-        setStreaming(false)
-        return
-      }
-      setStreaming(false)
-      setErrorMsg(ev.message)
-    })
-
-    return () => {
-      offOpen()
-      offStream()
-    }
-  }, [runTranslation, targetLang])
+  useEffect(() => window.translatorApi.onTranslateOpen((payload) => {
+    setSourceText(payload.text)
+    setExpandedSource(false)
+    runTranslation(payload.text, targetLang)
+  }), [runTranslation, targetLang])
 
   const handleLanguageChange = (next: TargetLanguage): void => {
     setTargetLang(next)

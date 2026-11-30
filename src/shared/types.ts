@@ -90,6 +90,7 @@ export const IPC_CHANNELS = {
   TRANSLATE_PIN: 'translate:pin',
   TRANSLATE_CLOSE: 'translate:close',
   CLIPBOARD_WRITE: 'clipboard:write',
+  SETTINGS_OPEN: 'settings:open',
   CONFIG_GET: 'config:get',
   CONFIG_SAVE: 'config:save',
   CONFIG_UPDATED: 'config:updated',

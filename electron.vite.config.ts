@@ -14,6 +14,7 @@ export default defineConfig({
     build: {
       rollupOptions: {
         input: {
+          workspace: resolve(__dirname, 'src/renderer/workspace.html'),
           toolbar: resolve(__dirname, 'src/renderer/toolbar.html'),
           translate: resolve(__dirname, 'src/renderer/translate.html'),
           settings: resolve(__dirname, 'src/renderer/settings.html')

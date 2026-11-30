@@ -1,18 +1,18 @@
 import { join } from 'node:path'
-import { BrowserWindow, screen } from 'electron'
+import { BrowserWindow, screen, type WebContents } from 'electron'
 import { computePopupPosition } from '../shared/positioning'
 import {
   IPC_CHANNELS,
   type Point,
   type SelectionPayload,
   type Size,
-  type StreamEvent,
   type TranslatorConfig
 } from '../shared/types'
 
 const TOOLBAR_SIZE: Size = { width: 34, height: 34 }
 const TRANSLATE_SIZE: Size = { width: 380, height: 310 }
 const SETTINGS_SIZE: Size = { width: 520, height: 640 }
+const WORKSPACE_SIZE: Size = { width: 900, height: 560 }
 const IDLE_RECLAIM_MS = 25000
 
 function loadRendererPage(win: BrowserWindow, htmlFile: string): void {
@@ -39,18 +39,20 @@ function applyPopupBounds(win: BrowserWindow, dipAnchor: Point, size: Size, focu
   win.setBounds(targetBounds)
 }
 
+interface WindowActions {
+  onPopupClose: () => void
+  onWorkspaceClose: () => void
+}
+
 export class WindowManager {
   private toolbarWin: BrowserWindow | null = null
   private translateWin: BrowserWindow | null = null
+  private workspaceWin: BrowserWindow | null = null
   private settingsWin: BrowserWindow | null = null
   private latestSelection: SelectionPayload | null = null
   private isTranslatePinned = false
   private idleTimer: ReturnType<typeof setTimeout> | null = null
-  private readonly onTranslateBlurClose: () => void
-
-  constructor(onTranslateBlurClose: () => void) {
-    this.onTranslateBlurClose = onTranslateBlurClose
-  }
+  constructor(private readonly actions: WindowActions) {}
 
   private preloadPath(): string {
     return join(__dirname, '../preload/index.js')
@@ -150,7 +152,7 @@ export class WindowManager {
         return
       }
       win.hide()
-      this.onTranslateBlurClose()
+      this.actions.onPopupClose()
       this.scheduleIdleReclaim()
     })
     loadRendererPage(win, 'translate.html')
@@ -243,19 +245,49 @@ export class WindowManager {
     }
     this.isTranslatePinned = false
     this.translateWin.hide()
-    this.onTranslateBlurClose()
+    this.actions.onPopupClose()
     this.scheduleIdleReclaim()
   }
 
-  public sendStreamEvent(event: StreamEvent): void {
-    if (!this.translateWin || this.translateWin.isDestroyed()) {
-      return
+  // Electron main thread only: identifies the renderer that owns a workspace request.
+  public isWorkspaceSender(sender: WebContents): boolean {
+    return this.workspaceWin?.webContents === sender
+  }
+
+  public isWorkspaceFocused(): boolean {
+    return this.workspaceWin?.isFocused() === true
+  }
+
+  // Electron main thread only: owns the singleton workspace window.
+  public openWorkspace(): BrowserWindow {
+    if (this.workspaceWin && !this.workspaceWin.isDestroyed()) {
+      this.workspaceWin.show()
+      this.workspaceWin.focus()
+      return this.workspaceWin
     }
-    this.translateWin.webContents.send(IPC_CHANNELS.TRANSLATE_STREAM, event)
+    const win = new BrowserWindow({
+      ...WORKSPACE_SIZE,
+      minWidth: 420,
+      minHeight: 480,
+      title: '划词翻译 · 手动翻译',
+      autoHideMenuBar: true,
+      webPreferences: {
+        preload: this.preloadPath(),
+        contextIsolation: true,
+        nodeIntegration: false
+      }
+    })
+    this.workspaceWin = win
+    win.on('closed', () => {
+      this.workspaceWin = null
+      this.actions.onWorkspaceClose()
+    })
+    loadRendererPage(win, 'workspace.html')
+    return win
   }
 
   public broadcastConfigUpdated(config: TranslatorConfig): void {
-    const targets = [this.toolbarWin, this.translateWin, this.settingsWin]
+    const targets = [this.toolbarWin, this.translateWin, this.settingsWin, this.workspaceWin]
     for (const win of targets) {
       if (win && !win.isDestroyed()) {
         win.webContents.send(IPC_CHANNELS.CONFIG_UPDATED, config)
@@ -291,7 +323,7 @@ export class WindowManager {
 
   public destroyAll(): void {
     this.cancelIdleReclaim()
-    const list = [this.toolbarWin, this.translateWin, this.settingsWin]
+    const list = [this.toolbarWin, this.translateWin, this.settingsWin, this.workspaceWin]
     for (const win of list) {
       if (win && !win.isDestroyed()) {
         win.destroy()

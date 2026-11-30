@@ -98,6 +98,10 @@ export class SelectionService {
   }
 
   private handleSelection(data: TextSelectionData): void {
+    // Selecting text in the editor must not launch a second translation window.
+    if (this.windows.isWorkspaceFocused()) {
+      return
+    }
     const config = this.store.get()
     const decision = decideSelectionAction(
       {
