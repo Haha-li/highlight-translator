@@ -37,6 +37,7 @@ function applyEvent(state: TranslationState, ev: StreamEvent): TranslationState 
 // Renderer-local state; only the latest request can update the result.
 export function useTranslation(): TranslationState & {
   runTranslation: (text: string, targetLanguage: TargetLanguage) => void
+  clearTranslation: () => Promise<void>
 } {
   const [state, setState] = useState(EMPTY_TRANSLATION)
   const activeRequest = useRef('')
@@ -61,5 +62,12 @@ export function useTranslation(): TranslationState & {
     }
   }), [])
 
-  return { ...state, runTranslation }
+  // Clear the active ID before cancelling IPC so late chunks cannot restore the result.
+  const clearTranslation = useCallback((): Promise<void> => {
+    activeRequest.current = ''
+    setState(EMPTY_TRANSLATION)
+    return window.translatorApi.abortTranslate()
+  }, [])
+
+  return { ...state, runTranslation, clearTranslation }
 }
